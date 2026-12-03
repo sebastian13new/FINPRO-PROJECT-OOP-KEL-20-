@@ -5,13 +5,15 @@ import com.emberkeep.emberkeep.core.EventType;
 import com.emberkeep.emberkeep.core.GameEvent;
 import com.emberkeep.emberkeep.core.GameManager;
 import com.emberkeep.emberkeep.core.SoundManager;
+import com.emberkeep.emberkeep.level.LightSource;
 import com.emberkeep.emberkeep.level.TileType;
 import com.emberkeep.emberkeep.level.World;
+import com.emberkeep.emberkeep.ui.Sprites;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
-public class Player extends Entity {
+public class Player extends Entity implements LightSource {
     private static final double SPEED = 150;
     private static final double DASH_MULTIPLIER = 3.2;
     private static final double ATTACK_REACH = 28;
@@ -30,6 +32,10 @@ public class Player extends Entity {
     private double dashCooldown;
     private double invulnTimer;
 
+    // ===== Animasi sprite =====
+    private boolean movedThisFrame;
+    private double walkTime;
+
     public Player(double x, double y) {
         super(x, y, 22, 26);
     }
@@ -42,6 +48,7 @@ public class Player extends Entity {
         dy /= length;
         facingX = dx;
         facingY = dy;
+        movedThisFrame = true;
 
         double speed = SPEED * (dashTimer > 0 ? DASH_MULTIPLIER : 1);
         double nextX = x + dx * speed * dt;
@@ -98,6 +105,10 @@ public class Player extends Entity {
         dashTimer = Math.max(0, dashTimer - dt);
         dashCooldown = Math.max(0, dashCooldown - dt);
         invulnTimer = Math.max(0, invulnTimer - dt);
+
+        // Animasi jalan: waktu jalan bertambah hanya kalau Julia bergerak di frame ini
+        walkTime = movedThisFrame ? walkTime + dt : 0;
+        movedThisFrame = false;
 
         // Saat dash, Julia melompati lubang
         if (dashTimer <= 0 && world.tileAtPixel(getCenterX(), getCenterY()) == TileType.PIT) {
@@ -157,6 +168,14 @@ public class Player extends Entity {
         return new Rectangle2D(x - 4, ay, width + 8, ATTACK_REACH);
     }
 
+    /** Arah hadap untuk memilih baris sprite. */
+    private int getDirection() {
+        if (Math.abs(facingX) >= Math.abs(facingY)) {
+            return facingX > 0 ? Sprites.RIGHT : Sprites.LEFT;
+        }
+        return facingY > 0 ? Sprites.DOWN : Sprites.UP;
+    }
+
     private EventBus bus() { return GameManager.getInstance().getEventBus(); }
 
     public int getDamage() { return power * (emberSword ? 2 : 1); }
@@ -167,19 +186,29 @@ public class Player extends Entity {
     public boolean hasEmberSword() { return emberSword; }
     public Inventory getInventory() { return inventory; }
 
+    /** Julia membawa cahaya sendiri, supaya sekitarnya selalu terlihat di ruangan gelap. */
+    @Override
+    public double getLightRadius() { return 170; }
+
     @Override
     public void render(GraphicsContext gc) {
         // Berkedip saat kebal
         if (invulnTimer > 0 && ((int) (invulnTimer * 20)) % 2 == 0) return;
 
-        gc.setFill(Color.web("#e86a92"));            // gaun
-        gc.fillRect(x + 3, y + 11, width - 6, height - 11);
-        gc.setFill(Color.web("#f6d2b8"));            // kepala
-        gc.fillOval(x + 5, y + 1, 12, 12);
-        gc.setFill(Color.web("#f2b544"));            // mahkota
-        gc.fillRect(x + 5, y - 2, 12, 4);
+        // frame 0 = diam; saat berjalan bergantian frame 1 dan 2 (8 kali per detik)
+        int frame = walkTime > 0 ? 1 + ((int) (walkTime * 8)) % 2 : 0;
+        boolean drawn = Sprites.drawJulia(gc, getDirection(), frame, getCenterX(), y + height + 2);
 
-        if (slashTimer > 0) {                          // efek tebasan pedang
+        if (!drawn) {                                   // cadangan kalau sprite tidak ada
+            gc.setFill(Color.web("#e86a92"));
+            gc.fillRect(x + 3, y + 11, width - 6, height - 11);
+            gc.setFill(Color.web("#f6d2b8"));
+            gc.fillOval(x + 5, y + 1, 12, 12);
+            gc.setFill(Color.web("#f2b544"));
+            gc.fillRect(x + 5, y - 2, 12, 4);
+        }
+
+        if (slashTimer > 0) {                           // efek tebasan pedang
             Rectangle2D b = getAttackBox();
             gc.setFill(emberSword ? Color.web("#ff9a3c", 0.8) : Color.web("#d9e3f0", 0.8));
             gc.fillRect(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());

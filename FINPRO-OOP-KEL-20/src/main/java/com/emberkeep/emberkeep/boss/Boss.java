@@ -7,6 +7,7 @@ import com.emberkeep.emberkeep.entity.Damageable;
 import com.emberkeep.emberkeep.entity.Entity;
 import com.emberkeep.emberkeep.entity.Player;
 import com.emberkeep.emberkeep.level.World;
+import com.emberkeep.emberkeep.ui.Sprites;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
@@ -19,6 +20,7 @@ public class Boss extends Entity implements Damageable {
     private boolean vulnerable;
     private boolean stunned;
     private double flashTimer;
+    private double animTime;   // untuk animasi sprite
     private final double homeX;
     private final double homeY;
 
@@ -31,6 +33,7 @@ public class Boss extends Entity implements Damageable {
     @Override
     public void update(World world, double dt) {
         if (phase == null) changePhase(new TorchPhase(), world);
+        animTime += dt;
         flashTimer = Math.max(0, flashTimer - dt);
         phase.update(this, world, dt);
 
@@ -93,23 +96,30 @@ public class Boss extends Entity implements Damageable {
     public void render(GraphicsContext gc) {
         if (phase != null) phase.render(this, gc);
 
-        gc.setFill(flashTimer > 0 ? Color.WHITE : Color.web("#3b2257"));
-        gc.fillOval(x, y, width, height);
-        gc.setFill(Color.web("#ff4d6d"));
-        gc.fillOval(x + 14, y + 18, 9, 7);
-        gc.fillOval(x + 33, y + 18, 9, 7);
+        int frame = stunned ? 0 : ((int) (animTime * 3)) % 2;   // jubah berkibar pelan, diam saat pingsan
+        if (flashTimer > 0) gc.setGlobalAlpha(0.4);             // berkedip saat terkena serangan
+        boolean drawn = Sprites.drawBoss(gc, frame, getCenterX(), getCenterY());
+        gc.setGlobalAlpha(1.0);
 
-        if (!vulnerable) {                              // perisai bayangan
+        if (!drawn) {                                           // cadangan kalau sprite tidak ada
+            gc.setFill(flashTimer > 0 ? Color.WHITE : Color.web("#3b2257"));
+            gc.fillOval(x, y, width, height);
+            gc.setFill(Color.web("#ff4d6d"));
+            gc.fillOval(x + 14, y + 18, 9, 7);
+            gc.fillOval(x + 33, y + 18, 9, 7);
+        }
+
+        if (!vulnerable) {                                      // perisai bayangan
             gc.setStroke(Color.web("#9b59b6", 0.9));
             gc.setLineWidth(3);
-            gc.strokeOval(x - 6, y - 6, width + 12, height + 12);
+            gc.strokeOval(x - 8, y - 8, width + 16, height + 16);
             gc.setLineWidth(1);
         }
-        if (stunned) {                                  // bintang pusing
+        if (stunned) {                                          // bintang pusing
             gc.setFill(Color.web("#f2b544"));
-            gc.fillOval(x + 8, y - 10, 8, 8);
-            gc.fillOval(x + 24, y - 14, 8, 8);
-            gc.fillOval(x + 40, y - 10, 8, 8);
+            gc.fillOval(x + 8, y - 14, 8, 8);
+            gc.fillOval(x + 24, y - 18, 8, 8);
+            gc.fillOval(x + 40, y - 14, 8, 8);
         }
     }
 }

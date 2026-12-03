@@ -5,11 +5,12 @@ import com.emberkeep.emberkeep.core.SoundManager;
 import com.emberkeep.emberkeep.entity.Entity;
 import com.emberkeep.emberkeep.entity.Interactable;
 import com.emberkeep.emberkeep.entity.Player;
+import com.emberkeep.emberkeep.level.LightSource;
 import com.emberkeep.emberkeep.level.World;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
-public class Torch extends Entity implements Interactable {
+public class Torch extends Entity implements Interactable, LightSource {
     private boolean lit;
     private double time;
 
@@ -27,6 +28,10 @@ public class Torch extends Entity implements Interactable {
 
     public void extinguish() { lit = false; }
     public boolean isLit() { return lit; }
+
+    /** Obor yang menyala ikut menerangi ruangan. */
+    @Override
+    public double getLightRadius() { return lit ? 170 : 0; }
 
     @Override
     public void update(World world, double dt) { time += dt; }

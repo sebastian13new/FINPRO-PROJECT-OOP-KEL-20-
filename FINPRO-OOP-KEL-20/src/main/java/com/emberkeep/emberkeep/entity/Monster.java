@@ -5,6 +5,7 @@ import com.emberkeep.emberkeep.core.EventType;
 import com.emberkeep.emberkeep.core.GameEvent;
 import com.emberkeep.emberkeep.core.GameManager;
 import com.emberkeep.emberkeep.level.World;
+import com.emberkeep.emberkeep.ui.Sprites;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
@@ -18,6 +19,7 @@ public class Monster extends Entity implements Damageable {
     private double dirX = 1;
     private double cooldown;
     private double flashTimer;
+    private double animTime;   // untuk animasi sprite
 
     public Monster(double x, double y, MonsterType type, int hp, double speed, Color color, MonsterStrategy strategy) {
         super(x + 5, y + 5, 22, 22);
@@ -30,6 +32,7 @@ public class Monster extends Entity implements Damageable {
 
     @Override
     public void update(World world, double dt) {
+        animTime += dt;
         cooldown = Math.max(0, cooldown - dt);
         flashTimer = Math.max(0, flashTimer - dt);
         strategy.update(this, world, dt);
@@ -75,11 +78,25 @@ public class Monster extends Entity implements Damageable {
 
     @Override
     public void render(GraphicsContext gc) {
-        gc.setFill(flashTimer > 0 ? Color.WHITE : color);
-        gc.fillOval(x, y, width, height);
-        gc.setFill(Color.BLACK);
-        gc.fillOval(x + 5, y + 7, 4, 5);
-        gc.fillOval(x + 13, y + 7, 4, 5);
+        int row = switch (type) {
+            case PATROL -> 0;   // slime
+            case CHASER -> 1;   // kelelawar
+            case RANGED -> 2;   // hantu penyihir
+        };
+        double speedOfAnimation = (type == MonsterType.CHASER) ? 8 : 4;   // sayap kelelawar lebih cepat
+        int frame = ((int) (animTime * speedOfAnimation)) % 2;
+
+        if (flashTimer > 0) gc.setGlobalAlpha(0.4);          // berkedip saat terkena pedang
+        boolean drawn = Sprites.drawMonster(gc, row, frame, getCenterX(), getCenterY());
+        gc.setGlobalAlpha(1.0);
+
+        if (!drawn) {                                        // cadangan kalau sprite tidak ada
+            gc.setFill(flashTimer > 0 ? Color.WHITE : color);
+            gc.fillOval(x, y, width, height);
+            gc.setFill(Color.BLACK);
+            gc.fillOval(x + 5, y + 7, 4, 5);
+            gc.fillOval(x + 13, y + 7, 4, 5);
+        }
     }
 
     public double getSpeed() { return speed; }

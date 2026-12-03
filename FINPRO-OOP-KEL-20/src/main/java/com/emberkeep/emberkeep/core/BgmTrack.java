@@ -5,10 +5,10 @@ package com.emberkeep.emberkeep.core;
  * MENANG dan KALAH diputar sekali di layar ending.
  */
 public enum BgmTrack {
-    DUNGEON("bgm_dungeon.mp3", true),
+    DUNGEON("bgm_dungeon.wav", true),
     BOSS("bgm_boss.mp3", true),
-    MENANG("bgm_menang.mp3", false),
-    KALAH("bgm_kalah.wav", false);
+    MENANG("bgm_menang.wav", false),
+    KALAH("bgm_kalah.mp3", false);
 
     private final String fileName;
     private final boolean loop;

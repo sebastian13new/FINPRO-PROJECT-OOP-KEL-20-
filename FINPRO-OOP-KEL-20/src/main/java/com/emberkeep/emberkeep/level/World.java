@@ -4,15 +4,21 @@ import com.emberkeep.emberkeep.core.GameConfig;
 import com.emberkeep.emberkeep.entity.Entity;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.effect.BlendMode;
 import javafx.scene.image.Image;
+import javafx.scene.image.PixelWriter;
+import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.RadialGradient;
+import javafx.scene.paint.Stop;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Isi satu ruangan: petak-petak peta dan semua objek di dalamnya. */
+/** Isi satu ruangan: petak-petak peta, semua objek di dalamnya, dan pencahayaannya. */
 public class World {
     private static final int TILE = GameConfig.TILE;
     private static final Color FLOOR = Color.web("#2b2238");
@@ -22,11 +28,18 @@ public class World {
     private static final Color PIT_EDGE = Color.web("#14101c");
     private static final Color CRACK = Color.web("#8a7aa8");
 
+    // ===== Pencahayaan =====
+    private static final int LIGHT_SCALE = 8;          // peta kegelapan dihitung 8x lebih kecil, lalu diperbesar halus
+    private static final double AMBIENT = 0.22;        // terang dasar ruangan (0 = gelap total, 1 = terang penuh)
+    private static final double MAX_DARKNESS = 0.86;
+    private final WritableImage darknessMap =
+            new WritableImage(GameConfig.WIDTH / LIGHT_SCALE, GameConfig.HEIGHT / LIGHT_SCALE);
+
     private final TileType[][] tiles = new TileType[GameConfig.ROWS][GameConfig.COLS];
     private final List<Entity> entities = new ArrayList<>();
     private final List<Entity> pending = new ArrayList<>();
     private final Map<Class<?>, Object> services = new HashMap<>();
-    private TmxMap visualMap;   // gambar petak dari Tiled (null = pakai warna polos)
+    private TmxMap visualMap;   // gambar petak dari Tiled (null = pakai warna polos, tanpa pencahayaan)
     private int roomIndex;
     private String roomName = "";
     private double spawnX;
@@ -112,11 +125,13 @@ public class World {
         flushPending();
     }
 
+    /** Urutan gambar: petak dasar → dekorasi → objek → pencahayaan. */
     public void render(GraphicsContext gc) {
         renderTiles(gc);
         for (Entity e : entities) {
             if (e.isAlive()) e.render(gc);
         }
+        renderLighting(gc);
     }
 
     private void renderTiles(GraphicsContext gc) {
@@ -127,16 +142,19 @@ public class World {
                 double py = row * TILE;
                 TileType type = tiles[row][col];
 
-                // Gambar dari tileset Tiled, selama petaknya belum berubah (misalnya lantai retak yang runtuh)
-                if (tileset != null) {
-                    int gid = visualMap.getGid(col, row);
-                    if (gid > 0 && type == visualMap.getTileType(col, row)) {
-                        gc.drawImage(tileset, visualMap.getSourceX(gid), visualMap.getSourceY(gid), TILE, TILE,
-                                px, py, TILE, TILE);
-                        continue;
+                // Petak masih sama seperti di Tiled → gambar semua layer (dasar + dekorasi) dari tileset
+                if (tileset != null && type == visualMap.getTileType(col, row)) {
+                    for (int layer = 0; layer < visualMap.getLayerCount(); layer++) {
+                        int gid = visualMap.getGid(layer, col, row);
+                        if (gid > 0) {
+                            gc.drawImage(tileset, visualMap.getSourceX(gid), visualMap.getSourceY(gid), TILE, TILE,
+                                    px, py, TILE, TILE);
+                        }
                     }
+                    continue;
                 }
 
+                // Petak berubah saat bermain (misalnya lantai retak runtuh) atau tanpa tileset → warna polos
                 switch (type) {
                     case WALL -> {
                         gc.setFill(WALL);
@@ -167,6 +185,64 @@ public class World {
                 }
             }
         }
+    }
+
+    /**
+     * Pencahayaan: setiap titik layar dihitung seberapa terang (dari obor, lilin, anglo, dan Julia),
+     * lalu area yang jauh dari cahaya ditutup lapisan gelap. Hasilnya area dekat cahaya tetap jelas,
+     * area jauh menjadi gelap.
+     */
+    private void renderLighting(GraphicsContext gc) {
+        if (visualMap == null) return;   // ruangan tanpa map Tiled tidak memakai pencahayaan
+
+        List<double[]> sources = new ArrayList<>(visualMap.getLights());
+        for (Entity e : entities) {
+            if (e.isAlive() && e instanceof LightSource source && source.getLightRadius() > 0) {
+                sources.add(new double[]{e.getCenterX(), e.getCenterY(), source.getLightRadius()});
+            }
+        }
+
+        double time = System.nanoTime() / 1_000_000_000.0;
+        double[] radius = new double[sources.size()];
+        for (int i = 0; i < sources.size(); i++) {
+            double[] s = sources.get(i);
+            double flicker = 1 + 0.05 * Math.sin(time * 9 + s[0] * 0.13) + 0.03 * Math.sin(time * 23 + s[1]);
+            radius[i] = s[2] * flicker;   // api sedikit berkedip
+        }
+
+        PixelWriter writer = darknessMap.getPixelWriter();
+        int w = (int) darknessMap.getWidth();
+        int h = (int) darknessMap.getHeight();
+        for (int y = 0; y < h; y++) {
+            double wy = y * LIGHT_SCALE + LIGHT_SCALE / 2.0;
+            for (int x = 0; x < w; x++) {
+                double wx = x * LIGHT_SCALE + LIGHT_SCALE / 2.0;
+                double light = AMBIENT;
+                for (int i = 0; i < radius.length; i++) {
+                    double[] s = sources.get(i);
+                    double d = Math.hypot(wx - s[0], wy - s[1]);
+                    if (d < radius[i]) {
+                        double f = 1 - d / radius[i];
+                        light += f * f * 1.3;
+                    }
+                }
+                double darkness = Math.max(0, Math.min(MAX_DARKNESS, 1 - light));
+                int alpha = (int) (darkness * 255);
+                writer.setArgb(x, y, (alpha << 24) | 0x0A0612);   // ungu sangat gelap
+            }
+        }
+        gc.drawImage(darknessMap, 0, 0, GameConfig.WIDTH, GameConfig.HEIGHT);
+
+        // Rona hangat tipis di sekitar api
+        gc.setGlobalBlendMode(BlendMode.ADD);
+        for (int i = 0; i < radius.length; i++) {
+            double[] s = sources.get(i);
+            double r = radius[i] * 0.8;
+            gc.setFill(new RadialGradient(0, 0, s[0], s[1], r, false, CycleMethod.NO_CYCLE,
+                    new Stop(0, Color.rgb(255, 140, 60, 0.12)), new Stop(1, Color.rgb(255, 140, 60, 0))));
+            gc.fillOval(s[0] - r, s[1] - r, r * 2, r * 2);
+        }
+        gc.setGlobalBlendMode(BlendMode.SRC_OVER);
     }
 
     // ===== Layanan tambahan per ruangan (misalnya pool peluru) =====
