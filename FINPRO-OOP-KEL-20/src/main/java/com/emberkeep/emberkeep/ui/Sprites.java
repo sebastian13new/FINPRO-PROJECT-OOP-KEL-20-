@@ -19,6 +19,7 @@ public final class Sprites {
     private static Image julia;
     private static Image monsters;
     private static Image boss;
+    private static Image sword;
 
     private Sprites() { }
 
@@ -53,6 +54,24 @@ public final class Sprites {
         if (boss == null) boss = load("boss.png");
         if (boss == null) return false;
         gc.drawImage(boss, frame * 64, 0, 64, 64, centerX - 32, centerY - 32, 64, 64);
+        return true;
+    }
+
+    /**
+     * Pedang Julia. ember = true memakai Pedang Bara (oranye menyala).
+     * angleDegrees: 0 = mata pedang menghadap ATAS, 90 = KANAN, 180 = BAWAH, 270 = KIRI.
+     * (handleX, handleY) = titik gagang yang digenggam Julia.
+     */
+    public static boolean drawSword(GraphicsContext gc, boolean ember, double handleX, double handleY,
+                                    double angleDegrees) {
+        if (sword == null) sword = load("sword.png");
+        if (sword == null) return false;
+        gc.save();
+        gc.translate(handleX, handleY);
+        gc.rotate(angleDegrees);
+        // gagang ada di titik (16, 26) pada gambar 32 x 32
+        gc.drawImage(sword, ember ? 32 : 0, 0, 32, 32, -16, -26, 32, 32);
+        gc.restore();
         return true;
     }
 }

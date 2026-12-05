@@ -195,9 +195,15 @@ public class Player extends Entity implements LightSource {
         // Berkedip saat kebal
         if (invulnTimer > 0 && ((int) (invulnTimer * 20)) % 2 == 0) return;
 
+        int direction = getDirection();
+        boolean hasSword = inventory.hasSword();
+
+        // Saat menghadap atas, pedang ada di belakang badan → digambar sebelum Julia
+        if (hasSword && direction == Sprites.UP) drawSword(gc, direction);
+
         // frame 0 = diam; saat berjalan bergantian frame 1 dan 2 (8 kali per detik)
         int frame = walkTime > 0 ? 1 + ((int) (walkTime * 8)) % 2 : 0;
-        boolean drawn = Sprites.drawJulia(gc, getDirection(), frame, getCenterX(), y + height + 2);
+        boolean drawn = Sprites.drawJulia(gc, direction, frame, getCenterX(), y + height + 2);
 
         if (!drawn) {                                   // cadangan kalau sprite tidak ada
             gc.setFill(Color.web("#e86a92"));
@@ -208,10 +214,61 @@ public class Player extends Entity implements LightSource {
             gc.fillRect(x + 5, y - 2, 12, 4);
         }
 
-        if (slashTimer > 0) {                           // efek tebasan pedang
-            Rectangle2D b = getAttackBox();
-            gc.setFill(emberSword ? Color.web("#ff9a3c", 0.8) : Color.web("#d9e3f0", 0.8));
-            gc.fillRect(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
+        // Arah lain: pedang di depan badan → digambar setelah Julia
+        if (hasSword && direction != Sprites.UP) drawSword(gc, direction);
+    }
+
+    /**
+     * Menggambar pedang di tangan Julia.
+     * - Diam / berjalan: pedang digenggam di samping badan.
+     * - Menyerang: pedang diayun membentuk busur 120 derajat ke arah hadap, plus jejak tebasan.
+     */
+    private void drawSword(GraphicsContext gc, int direction) {
+        double facingAngle = switch (direction) {     // arah hadap dalam derajat (0 = atas)
+            case Sprites.RIGHT -> 90;
+            case Sprites.DOWN -> 180;
+            case Sprites.LEFT -> 270;
+            default -> 0;
+        };
+        double cx = getCenterX();
+        double cy = getCenterY() + 2;
+
+        if (slashTimer > 0) {
+            // progress 0 → 1 selama tebasan berlangsung (0,12 detik)
+            double progress = 1 - slashTimer / 0.12;
+            double angle = facingAngle - 60 + 120 * progress;
+
+            // jejak tebasan berbentuk busur
+            gc.setStroke(emberSword ? Color.web("#ff9a3c", 0.55) : Color.web("#e6eef8", 0.55));
+            gc.setLineWidth(5);
+            gc.strokeArc(cx - ATTACK_REACH, cy - ATTACK_REACH, ATTACK_REACH * 2, ATTACK_REACH * 2,
+                    90 - (facingAngle - 60), -120 * progress, javafx.scene.shape.ArcType.OPEN);
+            gc.setLineWidth(1);
+
+            double rad = Math.toRadians(angle);
+            double hx = cx + Math.sin(rad) * 6;
+            double hy = cy - Math.cos(rad) * 6;
+            if (!Sprites.drawSword(gc, emberSword, hx, hy, angle)) drawFallbackSlash(gc);
+            return;
         }
+
+        // Pedang digenggam (tidak menyerang)
+        double hx;
+        double hy = getCenterY() + 6;
+        double angle;
+        switch (direction) {
+            case Sprites.RIGHT -> { hx = getCenterX() + 7; angle = 45; }
+            case Sprites.LEFT -> { hx = getCenterX() - 7; angle = -45; }
+            case Sprites.UP -> { hx = getCenterX() + 8; angle = 20; }
+            default -> { hx = getCenterX() + 9; angle = 160; }   // menghadap bawah: pedang mengarah ke bawah
+        }
+        Sprites.drawSword(gc, emberSword, hx, hy, angle);
+    }
+
+    /** Cadangan kalau sprite pedang tidak ada: kotak tebasan seperti versi awal. */
+    private void drawFallbackSlash(GraphicsContext gc) {
+        Rectangle2D b = getAttackBox();
+        gc.setFill(emberSword ? Color.web("#ff9a3c", 0.8) : Color.web("#d9e3f0", 0.8));
+        gc.fillRect(b.getMinX(), b.getMinY(), b.getWidth(), b.getHeight());
     }
 }

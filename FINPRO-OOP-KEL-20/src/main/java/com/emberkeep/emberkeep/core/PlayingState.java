@@ -21,12 +21,18 @@ public class PlayingState implements GameState {
     private Player player;
     private InputHandler input;
     private Hud hud;
+    private boolean won;
 
     @Override
     public void enter(GameEngine engine) {
-        hud = new Hud(GameManager.getInstance().getEventBus());   // dibuat SEBELUM ruangan dimuat
+        EventBus bus = GameManager.getInstance().getEventBus();
+        hud = new Hud(bus);                               // dibuat SEBELUM ruangan dimuat
+        AudioDirector.register(bus);                      // BGM per ruangan + efek suara
+        bus.subscribe(EventType.GAME_WON, e -> won = true);   // boss kalah → tandai menang
+
         input = new InputHandler(engine.getKeyboard());
         player = new Player(0, 0);
+        won = false;
         roomIndex = 0;
         rooms.get(roomIndex).load(engine.getWorld(), player);
         player.publishStatus();
@@ -38,6 +44,10 @@ public class PlayingState implements GameState {
             engine.changeState(new PausedState(this));
             return;
         }
+        if (engine.getKeyboard().isJustPressed(KeyCode.M)) {
+            SoundManager.getInstance().toggleMute();
+        }
+
         World world = engine.getWorld();
         for (Command command : input.handleInput()) {
             command.execute(player, world, dt);
@@ -50,8 +60,12 @@ public class PlayingState implements GameState {
             roomIndex++;
             rooms.get(roomIndex).load(world, player);
         }
-        if (player.isDead()) {
-            engine.changeState(new MenuState());   // diganti layar ending di Fase 7
+
+        // ===== Pindah ke layar ending =====
+        if (won) {
+            engine.changeState(new EndingState(true));    // menang
+        } else if (player.isDead()) {
+            engine.changeState(new EndingState(false));   // kalah
         }
     }
 
